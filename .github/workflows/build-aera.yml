@@ -6,23 +6,23 @@ on:
       device:
         description: Device codename (TARGET_DEVICE)
         required: true
-        default: hummer
+        default: aston
       device_tree:
         description: Device tree repo URL, or "local" to use the tree in this repository
         required: true
-        default: local
+        default: https://github.com/EXlipsecore/aera-aston.git
       device_tree_ref:
         description: Device tree branch or tag (ignored when device_tree is "local")
         required: true
-        default: main
+        default: aera-16.0
       device_path:
         description: Device tree path inside the source tree
         required: true
-        default: device/oneplus/hummer
+        default: device/oneplus/aston
       lunch:
         description: Lunch target
         required: true
-        default: twrp_hummer-bp2a-eng
+        default: twrp_aston-bp2a-eng
       targets:
         description: Make targets
         required: true
@@ -59,7 +59,6 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      # maximize-build-space 会重建 /home/runner 挂载点，必须早于 checkout
       - name: Expand disk space
         uses: easimon/maximize-build-space@master
         with:
@@ -133,11 +132,9 @@ jobs:
           else
             git clone --depth=1 -b "$TREE_REF" "$TREE_SRC" "$TREE_PATH"
           fi
-          # blobs above the API request limit are stored as .xz in this repository
           find "$TREE_PATH" -name '*.xz' -print -exec xz -d {} \;
           ls -la "$TREE_PATH"
 
-      # test/ 与 sdk/ 被 Android.bp 引用（csuite_test 等模块类型），不能删
       - name: Trim source tree
         run: |
           cd "$WORKDIR"
@@ -152,10 +149,6 @@ jobs:
           export AERA_BUILD_DEVICE="$DEV"
           source build/envsetup.sh
 
-          # Combo names depend on which release configs the manifest actually
-          # ships. Only bp2a is guaranteed here; trunk_staging is absent from
-          # some point releases and makes release_config abort the whole shell,
-          # so every attempt starts from a clean product/release pair.
           ok=0
           for target in "${{ inputs.lunch }}" "aera_${DEV}-bp2a-eng" "twrp_${DEV}-bp2a-eng" "twrp_${DEV}-eng"; do
             unset TARGET_PRODUCT TARGET_RELEASE TARGET_BUILD_VARIANT
@@ -174,14 +167,6 @@ jobs:
 
           df -h "$WORKDIR"
           free -h
-
-          if [ "${{ inputs.debug }}" = "true" ] && [ -f "$GITHUB_WORKSPACE/scripts/watchdog.sh" ]; then
-            rm -f "$WORKDIR/build.done"
-            nohup bash "$GITHUB_WORKSPACE/scripts/watchdog.sh" "${{ github.repository }}" \
-              "${{ secrets.GITHUB_TOKEN }}" "$WORKDIR" "$WORKDIR/build.log" \
-              >/tmp/watchdog.log 2>&1 &
-            sudo sh -c "echo -1000 > /proc/$!/oom_score_adj" 2>/dev/null || true
-          fi
 
           set +e
           m ${{ inputs.targets }} -j${{ inputs.jobs }} 2>&1 | tee "$WORKDIR/build.log" | tail -n 250
